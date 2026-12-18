@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" sizes="180x180" href="favicon-180.png?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
+<link rel="apple-touch-icon" href="favicon-180.png?v=2">
+<title>Harukaze広告ツール</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;background:#16181d;color:#e9e8e3;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+.box{width:min(360px,88vw);text-align:center}
+h1{font-size:18px;margin:0 0 8px;letter-spacing:.02em}
+p{font-size:13px;line-height:1.8;color:#a9abb3;margin:0 0 20px}
+#gbtn{display:flex;justify-content:center;min-height:44px}
+#msg{margin-top:16px;font-size:12.5px;line-height:1.7;color:#f0b4b4;word-break:break-all}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Harukaze広告ツール</h1>
+  <p id="lead">招待されたメンバーだけが見られます。<br>Googleアカウントでログインしてください。</p>
+  <div id="gbtn"></div>
+  <div id="msg"></div>
+</div>
+<script>
+/* ログイン画面。ここには数字も画面の中身も置かない。受け口（Cloudflare）がGoogleのログインとメンバー表を確かめ、通った人にだけ画面と数字を渡す */
+(function () {
+  var API = 'https://harukaze-ads-intake.harukaze-ads-intake.workers.dev';
+  var GCID = '331581649548-gml4dmpb9rn8bab8uidn5v0m4sbs1ot2.apps.googleusercontent.com';
+  var $ = function (id) { return document.getElementById(id); };
+  var say = function (t) { $('msg').textContent = t || ''; };
+  var keep = function (t) { try { t ? localStorage.setItem('hz-ses', t) : localStorage.removeItem('hz-ses'); } catch (e) {} };
+  var saved = function () { try { return localStorage.getItem('hz-ses'); } catch (e) { return null; } };
+  function call(path, tok, method) {
+    return fetch(API + path, { method: method || 'GET', cache: 'no-store', headers: { authorization: 'Bearer ' + tok } });
+  }
+  function button() {
+    $('lead').style.display = '';
+    if (!(window.google && google.accounts)) return;
+    $('gbtn').innerHTML = '';
+    google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'large', text: 'signin_with', locale: 'ja', width: 240 });
+  }
+  async function enter(tok) {
+    $('gbtn').innerHTML = ''; $('lead').style.display = 'none'; say('');
+    $('msg').style.color = '#a9abb3'; say('開いています…');
+    try {
+      var r = await call('/me', tok), j = await r.json().catch(function () { return {}; });
+      if (r.status === 403) { keep(null); $('msg').style.color = ''; say('このアカウント（' + (j.email || '') + '）は招待されていません。持ち主に追加を頼んでください。'); return button(); }
+      if (!r.ok) { keep(null); $('msg').style.color = ''; say(r.status === 401 ? '' : (j.message || '開けませんでした。')); return button(); }
+      try { sessionStorage.setItem('hz-asset', j.asset || ''); } catch (e) {}
+      var a = await call('/data/index.html', tok);
+      if (!a.ok) { $('msg').style.color = ''; say('画面を受け取れませんでした（' + a.status + '）。少しおいて開き直してください。'); return; }
+      var html = await a.text();
+      document.open(); document.write(html); document.close();
+    } catch (e) { $('msg').style.color = ''; say('通信に失敗しました。開き直してください。'); button(); }
+  }
+  async function login(cred) {
+    say('');
+    try {
+      var r = await call('/session', cred, 'POST'), j = await r.json().catch(function () { return {}; });
+      if (r.status === 403) { say('このアカウント（' + (j.email || '') + '）は招待されていません。持ち主に追加を頼んでください。'); return; }
+      if (!r.ok || !j.token) { say(j.message || 'ログインを確かめられませんでした。'); return; }
+      keep(j.token); enter(j.token);
+    } catch (e) { say('通信に失敗しました。もう一度お試しください。'); }
+  }
+  window.hzGsi = function () {
+    google.accounts.id.initialize({ client_id: GCID, callback: function (r) { login(r.credential); } });
+    if (!saved()) button();
+  };
+  var t = saved(); if (t) enter(t);
+})();
+</script>
+<script src="https://accounts.google.com/gsi/client" async defer onload="hzGsi()"></script>
+</body>
+</html>
